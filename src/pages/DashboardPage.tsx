@@ -48,6 +48,8 @@ export function DashboardPage({ onToast }: DashboardPageProps) {
   const [newLang, setNewLang] = useState("English");
   const [newSynopsis, setNewSynopsis] = useState("");
   const [addingMovie, setAddingMovie] = useState(false);
+  const [posterUrl, setPosterUrl] = useState("");
+  const [uploadingPoster, setUploadingPoster] = useState(false);
 
   const loadAnalyticsAndJobs = useCallback(async () => {
     try {
@@ -179,6 +181,38 @@ export function DashboardPage({ onToast }: DashboardPageProps) {
     await Promise.all([loadUsers(), loadAnalyticsAndJobs()]);
   };
 
+  const handlePosterFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 4 * 1024 * 1024) {
+      onToast("Poster must be a JPEG, PNG or WebP image up to 4MB.");
+      return;
+    }
+    setUploadingPoster(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("read failed"));
+        reader.readAsDataURL(file);
+      });
+      const res = await authFetch("/api/v1/admin/uploads", {
+        method: "POST",
+        body: JSON.stringify({ dataUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onToast(data?.error?.message || "Poster upload failed.");
+        return;
+      }
+      setPosterUrl(data.url);
+      onToast("Poster uploaded to cloud storage.");
+    } catch {
+      onToast("Poster upload failed.");
+    } finally {
+      setUploadingPoster(false);
+    }
+  };
+
   const handleAddMovie = async (e: FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || !newSynopsis.trim()) {
@@ -195,6 +229,7 @@ export function DashboardPage({ onToast }: DashboardPageProps) {
           genres: newGenres.trim(),
           language: newLang.trim(),
           synopsis: newSynopsis.trim(),
+          imageUrl: posterUrl || undefined,
         }),
       });
       const data = await res.json();
@@ -204,6 +239,7 @@ export function DashboardPage({ onToast }: DashboardPageProps) {
       }
       setNewTitle("");
       setNewSynopsis("");
+      setPosterUrl("");
       onToast(`Added "${data.movie.title}" to Now Showing across all branches.`);
       await loadAnalyticsAndJobs();
     } finally {
@@ -644,11 +680,28 @@ export function DashboardPage({ onToast }: DashboardPageProps) {
               required
               className="rounded-lg border border-zinc-700 bg-zinc-900 p-3 text-xs text-white placeholder:text-zinc-500 focus:border-[#E50914] focus:outline-none sm:col-span-2"
             />
+            <div className="sm:col-span-2">
+              <label htmlFor="poster-file" className="mb-1 block text-xs font-medium text-zinc-300">
+                Poster image (optional, JPEG/PNG/WebP, max 4MB)
+              </label>
+              <input
+                id="poster-file"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={uploadingPoster}
+                onChange={(e) => void handlePosterFile(e.target.files?.[0])}
+                className="block w-full text-xs text-zinc-300 file:mr-3 file:rounded-md file:border-0 file:bg-zinc-800 file:px-3 file:py-2 file:text-xs file:text-white"
+              />
+              {uploadingPoster && <p className="mt-1 text-xs text-zinc-400">Uploading...</p>}
+              {posterUrl && (
+                <img src={posterUrl} alt="Uploaded poster preview" className="mt-2 h-24 rounded-md border border-zinc-700" />
+              )}
+            </div>
           </div>
 
           <button
             type="submit"
-            disabled={addingMovie}
+            disabled={addingMovie || uploadingPoster}
             className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#E50914] px-4 py-2 text-xs font-semibold text-white hover:bg-[#c80711] disabled:opacity-60"
           >
             <Plus className="h-3.5 w-3.5" />

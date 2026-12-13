@@ -1,4 +1,5 @@
 
+import "dotenv/config";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "./schema.ts";
@@ -12,7 +13,9 @@ export const createPool = () => {
     const connectionString = process.env["DATABASE_URL"];
 
     if (!connectionString) {
-      throw new Error("DATABASE_URL must be set in environment variables.");
+      throw new Error(
+        "DATABASE_URL must be set in environment variables."
+      );
     }
 
     global._postgresPool = new Pool({
@@ -22,7 +25,10 @@ export const createPool = () => {
     });
 
     global._postgresPool.on("error", (err) => {
-      console.error("Unexpected error on idle SQL pool client:", err);
+      console.error(
+        "Unexpected error on idle SQL pool client:",
+        err
+      );
     });
   }
 
@@ -33,4 +39,3 @@ const pool = createPool();
 
 export const db = drizzle(pool, { schema });
 export { pool };
-
