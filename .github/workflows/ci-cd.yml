@@ -1,3 +1,4 @@
+
 name: CI/CD
 
 on:
@@ -10,6 +11,7 @@ jobs:
   test:
     name: Type-check, test, build
     runs-on: ubuntu-latest
+
     services:
       postgres:
         image: postgres:16
@@ -17,12 +19,14 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: ctech_test
-        ports: ["5432:5432"]
+        ports:
+          - "5432:5432"
         options: >-
-          --health-cmd "pg_isready -U postgres"
+          --health-cmd "pg_isready -U postgres -d ctech_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ctech_test
       JWT_SECRET: ci-only-secret-that-is-at-least-32-characters-long
@@ -30,38 +34,65 @@ jobs:
       SEED_STAFF_PASSWORD: Staff@123
       SEED_USER_PASSWORD: User@123
       NODE_ENV: test
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm run lint
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run lint and type checks
+        run: npm run lint
+
       - name: Apply database migrations
         run: npm run db:migrate
-      - run: npm test
-      - run: npm run build
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build project
+        run: npm run build
 
   deploy:
     name: Deploy to production
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+
     steps:
       - name: Trigger Render deploy
         env:
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
         run: |
-          test -n "$RENDER_DEPLOY_HOOK_URL" || { echo "RENDER_DEPLOY_HOOK_URL secret is not set"; exit 1; }
+          test -n "$RENDER_DEPLOY_HOOK_URL" || {
+            echo "RENDER_DEPLOY_HOOK_URL secret is not set"
+            exit 1
+          }
           curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+
       - name: Wait for health check
         env:
           LIVE_URL: ${{ secrets.LIVE_URL }}
         run: |
-          test -n "$LIVE_URL" || { echo "LIVE_URL secret not set, skipping health check"; exit 0; }
+          test -n "$LIVE_URL" || {
+            echo "LIVE_URL secret not set, skipping health check"
+            exit 0
+          }
+
           for i in $(seq 1 30); do
-            if curl -fsS "$LIVE_URL/api/health" | grep -q '"status":"ok"'; then echo "Healthy"; exit 0; fi
+            if curl -fsS "$LIVE_URL/api/health" | grep -q '"status":"ok"'; then
+              echo "Healthy"
+              exit 0
+            fi
             sleep 10
           done
-          echo "Health check failed"; exit 1
+
+          echo "Health check failed"
+          exit 1
