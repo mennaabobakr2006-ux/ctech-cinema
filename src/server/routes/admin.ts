@@ -16,6 +16,11 @@ import {
 } from "../../db/schema.ts";
 import { ApiError, AuthRequest, requireAuth, requireRole } from "../middleware.ts";
 import { broadcastEvent } from "../realtime.ts";
+import {
+  isTrustedImageUrl,
+  uploadPosterToCloudinary,
+  validateImageDataUrl,
+} from "../cloudinary.ts";
 import { sanitizeText } from "../security.ts";
 
 async function processReportJob(jobId: number): Promise<void> {
@@ -242,6 +247,28 @@ export function createAdminRouter(): Router {
   );
 
   router.post(
+    "/uploads",
+    requireAuth,
+    requireRole("staff", "super_admin"),
+    async (req: AuthRequest, res, next) => {
+      try {
+        validateImageDataUrl(req.body?.dataUrl);
+        const url = await uploadPosterToCloudinary(req.body.dataUrl);
+        await db.insert(auditLogs).values({
+          actorUserId: req.authUser!.id,
+          action: "POSTER_UPLOADED",
+          entityType: "upload",
+          entityId: url.slice(-40),
+          details: "Uploaded movie poster to cloud storage",
+        });
+        res.status(201).json({ url });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
     "/movies",
     requireAuth,
     requireRole("staff", "super_admin"),
@@ -254,6 +281,7 @@ export function createAdminRouter(): Router {
         const rating = sanitizeText(req.body?.rating || "PG-13", 15);
         const year = sanitizeText(req.body?.year || "2026", 10);
         const synopsis = sanitizeText(req.body?.synopsis, 400);
+        const imageUrl = isTrustedImageUrl(req.body?.imageUrl) ? req.body.imageUrl : null;
 
         if (!title || !synopsis) {
           throw new ApiError(400, "Movie title and synopsis are required.", "VALIDATION_ERROR");
@@ -279,6 +307,7 @@ export function createAdminRouter(): Router {
               rating,
               year,
               synopsis,
+              imageUrl,
               artworkTheme: "espionage",
               status: "now_showing",
             })

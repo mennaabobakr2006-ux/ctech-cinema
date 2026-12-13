@@ -1,14 +1,19 @@
 # Ctech Cinema Booking
 
-A full-stack cinema ticket reservation and management app built with React 19, TypeScript, Express, WebSockets (`ws`), PostgreSQL (Cloud SQL), Drizzle ORM, and Firebase Authentication.
+Full-stack cinema reservation and operations platform: React 19 + TypeScript, Express (REST `/api/v1`), WebSockets, PostgreSQL (Neon) with Drizzle ORM, Cloudinary media storage and Firebase Google sign-in.
 
-## Features
+## Live deployment
 
-- **Storefront & Seat Booking**: Browse movies currently in theaters or coming soon, filter by branch (Cairo, Alexandria, Giza) and hall format (Standard or Premiere VIP), pick live seats with real-time hold synchronization, and add snacks before checkout.
-- **Bookings & Digital Tickets**: View printable booking receipts with confirmation codes, filter reservations by branch or status, and cancel confirmed tickets to automatically release seats.
-- **Staff & Admin Dashboard**: View revenue by branch and movie, filter all guest reservations, publish new movies across all halls, generate downloadable CSV reports in the background, and manage user roles.
+| Item | URL |
+| :--- | :--- |
+| Live app (HTTPS) | **TODO: https://YOUR-APP.onrender.com** |
+| Health check | **TODO: https://YOUR-APP.onrender.com/api/health** |
+| API docs | `docs/openapi.yaml` (OpenAPI 3) |
+| Repository | **TODO: GitHub URL** (instructor added as collaborator) |
 
-## Demo Accounts
+> Replace the TODO values after the first deploy (see [Deployment](#deployment)).
+
+## Test credentials
 
 | Role | Email | Password |
 | :--- | :--- | :--- |
@@ -16,51 +21,64 @@ A full-stack cinema ticket reservation and management app built with React 19, T
 | Staff | `staff@ctech.com` | `Staff@123` |
 | Standard User | `user@ctech.com` | `User@123` |
 
-Google Sign-In is also enabled via Firebase Authentication.
+(These are the values of `SEED_*_PASSWORD` used by the demo seed. Google Sign-In is also available.)
 
-## Architecture Overview
+## Features
 
-- **Client (`src/`)**: React 19 SPA using `react-router-dom` (`/`, `/login`, `/bookings`, `/dashboard`), in-memory access tokens paired with `HttpOnly` refresh cookies, and a WebSocket hook (`useCinemaSocket`) for live seat locks and dashboard updates.
-- **Server (`server.ts`, `src/server/`)**: Modular Express routers (`auth`, `catalog`, `bookings`, `admin`) with CORS, rate limiting, `scrypt` password hashing, XSS input sanitization, and transactional seat locking (`uq_showtime_seat_lock`).
-- **Database (`src/db/`)**: 13 normalized PostgreSQL tables managed with Drizzle ORM (`users`, `branches`, `halls`, `movies`, `showtimes`, `seats`, `bookings`, `booking_seats`, `snacks`, `booking_snacks`, `reminders`, `report_jobs`, `audit_logs`).
+- **Storefront and seat booking** – filter by branch/format, live seat holds synced over WebSockets, snacks, checkout.
+- **Bookings and tickets** – paginated and filterable history, printable ticket, cancellation releases seats.
+- **Staff/Admin dashboard** – revenue charts, server-side paginated + multi-filter booking table, role management (super admin only).
+- **Three advanced workflows**
+  1. **Real-time** seat holds and dashboard updates (WebSockets, `/ws`).
+  2. **Background jobs** – asynchronous CSV report generation with job status polling.
+  3. **Cloud file storage** – staff upload movie posters; the server validates and signs the upload to Cloudinary.
+- **Security** – scrypt salted hashing, JWT access token + rotating HttpOnly refresh cookie, RBAC middleware (3 roles), helmet/CSP, strict CORS allowlist, rate limiting, input sanitization, Drizzle parameterized queries.
 
-## API Endpoints (`/api/v1`)
+## Architecture
 
-- `GET /api/health` — Service health check
-- `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `POST /api/v1/auth/firebase-sync`
-- `GET /api/v1/catalog`, `GET /api/v1/seats`, `POST /api/v1/seats/hold`
-- `GET /api/v1/bookings`, `POST /api/v1/bookings`, `PATCH /api/v1/bookings/:id/cancel`
-- `GET /api/v1/reminders`, `POST /api/v1/reminders`
-- `GET /api/v1/admin/analytics`, `POST /api/v1/admin/movies`, `POST /api/v1/admin/reports`, `GET /api/v1/admin/reports`, `GET /api/v1/admin/reports/:id/download`
-- `GET /api/v1/admin/users`, `PATCH /api/v1/admin/users/:id/role`
+![Architecture](docs/diagrams/architecture.png)
 
-## Running & Testing Locally
+![ERD](docs/diagrams/erd.png)
+
+- `src/` React client · `src/server/` Express routers, middleware, realtime · `src/db/` schema, seed · `drizzle/` SQL migrations · `tests/` Vitest (API, security, frontend).
+- Single Docker web service serves the built SPA, REST API and WebSocket on one HTTPS origin.
+
+## API (`/api/v1`)
+
+`GET /api/health` · `auth/{register,login,refresh,logout,firebase-sync,me}` · `GET catalog` · `GET seats` · `POST seats/hold` · `bookings` (+ `PATCH :id/cancel`) · `reminders` · `admin/{analytics,movies,uploads,reports,users}`. Full contract: [`docs/openapi.yaml`](docs/openapi.yaml).
+
+## Local development
 
 ```bash
+cp .env.example .env        # fill DATABASE_URL, JWT_SECRET, SEED_* passwords
 npm install
-npm run lint     # TypeScript type-checking
-npm test         # Vitest + Supertest suite (20 tests)
-npm run build    # Production Vite build
-npm run dev      # Start Express + WebSocket + Vite dev server on port 3000
+npm run db:migrate          # apply drizzle/ migrations
+npm run db:seed             # demo data (or leave AUTO_SEED=true in dev)
+npm run dev                 # http://localhost:3000
+```
+
+```bash
+npm run lint    # tsc --noEmit
+npm test        # 36 tests: API integration, security, frontend components
+npm run build
 ```
 
 ## Database migrations
 
-The database schema is defined in `src/db/schema.ts`. Create a migration after changing the schema:
+Schema lives in `src/db/schema.ts`. After a change run `npm run db:generate`, commit the new files in `drizzle/`, and apply with `npm run db:migrate` (the Docker image runs this on start). Use `db:push` only for throw-away databases.
 
-```bash
-npm run db:generate
-```
+## CI/CD and deployment
 
-Apply generated migrations to the configured PostgreSQL database:
+`.github/workflows/ci-cd.yml` runs on every push/PR to `main`: type-check → migrate a Postgres service → tests → build. On push to `main` it then triggers a Render deploy and polls `/api/health`.
 
-```bash
-npm run db:migrate
-```
+One-time setup:
+1. Create a Neon database and copy its connection string.
+2. On Render: *New → Blueprint* from this repo (`render.yaml`), set `DATABASE_URL`, `APP_URL`, `SEED_*`, optional `CLOUDINARY_*`, and the `VITE_FIREBASE_*` build args if using Google sign-in.
+3. Copy the service's **Deploy Hook URL** into the GitHub secret `RENDER_DEPLOY_HOOK_URL`; add `LIVE_URL` as a secret too.
+4. If your Neon DB was created earlier with `db:push`, either use a fresh database or baseline it before the first `db:migrate`.
 
-Generated migration files are stored in `drizzle/` and should be committed to Git. For disposable local/test databases only, `npm run db:push` synchronizes the schema directly without creating migration history; do not use it as a replacement for reviewed production migrations.
-Set `SQL_SSL=true` when connecting to a PostgreSQL service that requires TLS. Keep `.env` out of version control and configure production secrets in the hosting provider.
+Set `AUTO_SEED=true` for the first boot (or run `npm run db:seed` once) so the demo accounts exist.
 
-## Continuous integration
+## Environment variables
 
-GitHub Actions runs TypeScript checks, the production frontend build, and the complete Vitest suite (`npm test`) for pushes and pull requests targeting `main`.
+See `.env.example`. Secrets are never committed (`.env*` is git-ignored).

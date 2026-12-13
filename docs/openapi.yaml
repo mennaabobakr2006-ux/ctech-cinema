@@ -434,6 +434,29 @@ paths:
         '403': { description: Insufficient role permissions }
         '404': { description: Report not found or not ready }
 
+  /v1/admin/uploads:
+    post:
+      tags: [Administration]
+      summary: Upload a movie poster to cloud storage
+      description: Staff and super administrators only. JPEG, PNG or WebP up to 4MB.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dataUrl]
+              properties:
+                dataUrl: { type: string, description: "data:image/...;base64,..." }
+      responses:
+        '201': { description: "Upload stored; returns { url }" }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { description: Insufficient role permissions }
+        '413': { description: Image larger than 4MB }
+        '503': { description: Image storage is not configured }
+
   /v1/admin/movies:
     post:
       tags: [Administration]
@@ -456,6 +479,9 @@ paths:
                 rating: { type: string }
                 year: { type: string }
                 synopsis: { type: string }
+                imageUrl:
+                  type: string
+                  description: Cloudinary HTTPS URL returned by /v1/admin/uploads (other hosts are ignored)
       responses:
         '201': { description: Movie created and returned }
         '400': { $ref: '#/components/responses/BadRequest' }

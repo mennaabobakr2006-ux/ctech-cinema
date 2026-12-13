@@ -1,0 +1,68 @@
+erDiagram
+  users ||--o{ bookings : places
+  users ||--o{ reminders : sets
+  users ||--o{ report_jobs : requests
+  users ||--o{ audit_logs : performs
+  branches ||--o{ halls : has
+  halls ||--o{ seats : contains
+  halls ||--o{ showtimes : hosts
+  movies ||--o{ showtimes : screened_as
+  movies ||--o{ reminders : subject_of
+  showtimes ||--o{ bookings : booked_for
+  bookings ||--o{ booking_seats : reserves
+  seats ||--o{ booking_seats : reserved_in
+  showtimes ||--o{ booking_seats : locks
+  bookings ||--o{ booking_snacks : includes
+  snacks ||--o{ booking_snacks : sold_in
+  users { int id PK
+    text uid UK
+    text email UK
+    text password_hash
+    text role }
+  branches { int id PK
+    text name UK
+    text address }
+  halls { int id PK
+    int branch_id FK
+    text experience_type
+    int price_egp }
+  movies { int id PK
+    text slug UK
+    text title UK
+    text status
+    text image_url }
+  showtimes { int id PK
+    int movie_id FK
+    int hall_id FK
+    text show_date
+    text show_time }
+  seats { int id PK
+    int hall_id FK
+    text seat_number }
+  bookings { int id PK
+    text booking_code UK
+    int user_id FK
+    int showtime_id FK
+    text status
+    int total_price_egp }
+  booking_seats { int id PK
+    int booking_id FK
+    int showtime_id FK
+    int seat_id FK }
+  snacks { int id PK
+    text name UK
+    int price_egp }
+  booking_snacks { int id PK
+    int booking_id FK
+    int snack_id FK
+    int quantity }
+  reminders { int id PK
+    int user_id FK
+    int movie_id FK }
+  report_jobs { int id PK
+    int requested_by_user_id FK
+    text status
+    text csv_content }
+  audit_logs { int id PK
+    int actor_user_id FK
+    text action }

@@ -1,0 +1,19 @@
+flowchart LR
+  B["Browser<br/>React 19 SPA<br/>react-router + guards"]
+  subgraph R["Render web service (Docker, HTTPS)"]
+    S["Express API /api/v1<br/>helmet, CORS, rate limit, RBAC"]
+    W["WebSocket /ws<br/>seat holds, live dashboard"]
+    J["Background job<br/>CSV report generation"]
+  end
+  DB[("Neon PostgreSQL<br/>Drizzle ORM + migrations")]
+  C["Cloudinary<br/>poster storage"]
+  F["Firebase Auth<br/>Google sign-in"]
+  GH["GitHub Actions<br/>lint, test, build, deploy"]
+  B -->|REST + JWT cookie| S
+  B <-->|WebSocket| W
+  S --> DB
+  S --> J --> DB
+  S -->|signed upload| C
+  B --> F
+  S -->|verify ID token| F
+  GH -->|deploy hook| R

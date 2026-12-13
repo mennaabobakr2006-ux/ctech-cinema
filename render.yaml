@@ -1,0 +1,31 @@
+# Render Blueprint: one web service serves the React build, REST API and WebSocket.
+services:
+  - type: web
+    name: ctech-cinema
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: false   # deploys are triggered by GitHub Actions after tests pass
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL        # Neon connection string
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: APP_URL             # e.g. https://ctech-cinema.onrender.com
+        sync: false
+      - key: SEED_ADMIN_PASSWORD
+        sync: false
+      - key: SEED_STAFF_PASSWORD
+        sync: false
+      - key: SEED_USER_PASSWORD
+        sync: false
+      - key: AUTO_SEED
+        value: "false"
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
