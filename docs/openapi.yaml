@@ -1,0 +1,557 @@
+﻿openapi: 3.0.3
+info:
+  title: Ctech Cinema API
+  version: 1.0.0
+  description: |
+    API documentation for the Ctech Cinema booking application.
+    Authentication uses short-lived JWT access tokens and an HTTP-only refresh cookie.
+servers:
+  - url: /api
+    description: API base path
+tags:
+  - name: Health
+  - name: Authentication
+  - name: Catalog
+  - name: Bookings
+  - name: Reminders
+  - name: Administration
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Check API health
+      security: []
+      responses:
+        '200':
+          description: Service health information
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  service: { type: string, example: ctech-cinema-api }
+                  version: { type: string, example: v1 }
+                  uptimeSeconds: { type: integer }
+                  timestamp: { type: string, format: date-time }
+
+  /v1/auth/register:
+    post:
+      tags: [Authentication]
+      summary: Register a standard user
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fullName, email, password]
+              properties:
+                fullName: { type: string, minLength: 2, maxLength: 80 }
+                email: { type: string, format: email, maxLength: 120 }
+                password: { type: string, minLength: 6, format: password }
+      responses:
+        '201':
+          description: Account created; refresh token is set as an HTTP-only cookie
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: An account with this email already exists }
+
+  /v1/auth/login:
+    post:
+      tags: [Authentication]
+      summary: Sign in with email and password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: Access token and user profile returned; refresh token set in an HTTP-only cookie
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Invalid email or password }
+
+  /v1/auth/refresh:
+    post:
+      tags: [Authentication]
+      summary: Rotate the refresh token and issue a new access token
+      description: Uses the ctech_refresh cookie, checks the request origin, and rotates the refresh token.
+      security:
+        - refreshCookie: []
+      responses:
+        '200':
+          description: New access token and user profile returned; refresh cookie replaced
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '401': { description: 'Missing, expired, revoked, or invalid refresh session' }
+        '403': { description: 'CSRF origin check failed' }
+
+  /v1/auth/logout:
+    post:
+      tags: [Authentication]
+      summary: Revoke the current refresh session
+      security:
+        - refreshCookie: []
+      responses:
+        '200':
+          description: Session ended and refresh cookie cleared
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string, example: Signed out. }
+
+  /v1/auth/firebase-sync:
+    post:
+      tags: [Authentication]
+      summary: Synchronize a Firebase-authenticated user
+      description: Requires a Firebase ID token in the Authorization header. Creates or updates the local user by Firebase UID.
+      security:
+        - firebaseBearer: []
+      responses:
+        '200':
+          description: Local user profile synchronized
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    type: object
+                    properties:
+                      id: { type: integer }
+                      uid: { type: string }
+                      fullName: { type: string }
+                      role: { $ref: '#/components/schemas/UserRole' }
+        '401': { description: Missing or invalid Firebase token }
+
+  /v1/auth/me:
+    get:
+      tags: [Authentication]
+      summary: Get the authenticated user's profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current authenticated user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/CurrentUser' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/catalog:
+    get:
+      tags: [Catalog]
+      summary: Get movies, branches, halls, and snacks
+      security: []
+      responses:
+        '200':
+          description: Catalog data returned
+
+  /v1/seats:
+    get:
+      tags: [Catalog]
+      summary: Get seats for a showtime
+      security: []
+      parameters:
+        - in: query
+          name: movie
+          required: true
+          schema: { type: string }
+        - in: query
+          name: time
+          required: true
+          schema: { type: string }
+        - in: query
+          name: location
+          schema: { type: string, default: Cairo }
+        - in: query
+          name: experience
+          schema: { type: string, default: Standard }
+      responses:
+        '200':
+          description: Showtime and seat availability returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  showtimeId: { type: integer }
+                  priceEgp: { type: number }
+                  seats:
+                    type: array
+                    items: { $ref: '#/components/schemas/Seat' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { description: Showtime context not found }
+
+  /v1/seats/hold:
+    post:
+      tags: [Catalog]
+      summary: Hold or release a seat
+      description: Requires authentication. A hold lasts two minutes.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [movie, time, seatId, action]
+              properties:
+                movie: { type: string }
+                time: { type: string }
+                location: { type: string, default: Cairo }
+                experience: { type: string, default: Standard }
+                seatId: { type: integer }
+                action:
+                  type: string
+                  enum: [hold, release]
+      responses:
+        '200':
+          description: Seat hold operation processed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/reminders:
+    get:
+      tags: [Reminders]
+      summary: List the authenticated user's movie reminders
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Reminder titles returned }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Reminders]
+      summary: Toggle a movie reminder
+      description: Adds the reminder if absent, or removes it if already subscribed.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string }
+      responses:
+        '200':
+          description: Updated reminders and subscription state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reminders:
+                    type: array
+                    items: { type: string }
+                  subscribed: { type: boolean }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { description: Movie not found }
+
+  /v1/bookings:
+    get:
+      tags: [Bookings]
+      summary: List bookings
+      description: Returns the current user's bookings by default. Staff and super administrators can request all bookings using scope=all.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+        - in: query
+          name: status
+          schema: { type: string }
+        - in: query
+          name: branch
+          schema: { type: string }
+        - in: query
+          name: search
+          schema: { type: string }
+        - in: query
+          name: scope
+          schema: { type: string, enum: [mine, all], default: mine }
+      responses:
+        '200': { description: Paginated booking list returned }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Bookings]
+      summary: Create a booking
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [movie, time, seatIds]
+              properties:
+                movie: { type: string }
+                time: { type: string }
+                location: { type: string, default: Cairo }
+                experience: { type: string, default: Standard }
+                paymentMethod: { type: string, default: Card }
+                seatIds:
+                  type: array
+                  items: { type: integer }
+                  minItems: 1
+                snacks:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      snackId: { type: integer }
+                      quantity: { type: integer, minimum: 1 }
+      responses:
+        '201': { description: Booking created and booking details returned }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: Showtime or booking context not found }
+        '409': { description: One or more seats are no longer available }
+
+  /v1/bookings/{id}/cancel:
+    patch:
+      tags: [Bookings]
+      summary: Cancel a booking
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Booking cancelled and seat locks released }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Only the booking owner or staff/super administrator may cancel it }
+        '404': { description: Booking not found }
+
+  /v1/admin/analytics:
+    get:
+      tags: [Administration]
+      summary: Get dashboard analytics
+      description: Staff and super administrators only.
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: 'KPIs, branch/movie revenue, and recent audit events returned' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Insufficient role permissions }
+
+  /v1/admin/reports:
+    get:
+      tags: [Administration]
+      summary: List report jobs
+      description: Staff and super administrators only.
+      security:
+        - bearerAuth: []
+      responses:
+        '200': { description: Up to ten report jobs returned }
+        '403': { description: Insufficient role permissions }
+    post:
+      tags: [Administration]
+      summary: Queue a CSV report
+      description: Staff and super administrators only. The jobType can be revenue_summary or hall_occupancy.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                jobType:
+                  type: string
+                  enum: [revenue_summary, hall_occupancy]
+      responses:
+        '202': { description: Report job queued }
+        '403': { description: Insufficient role permissions }
+
+  /v1/admin/reports/{id}/download:
+    get:
+      tags: [Administration]
+      summary: Download a completed CSV report
+      description: Staff and super administrators only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: CSV report file
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { description: Insufficient role permissions }
+        '404': { description: Report not found or not ready }
+
+  /v1/admin/movies:
+    post:
+      tags: [Administration]
+      summary: Publish a movie and create showtimes
+      description: Staff and super administrators only.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, synopsis]
+              properties:
+                title: { type: string }
+                duration: { type: string }
+                genres: { type: string }
+                language: { type: string }
+                rating: { type: string }
+                year: { type: string }
+                synopsis: { type: string }
+      responses:
+        '201': { description: Movie created and returned }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { description: Insufficient role permissions }
+
+  /v1/admin/users:
+    get:
+      tags: [Administration]
+      summary: List users
+      description: Super administrators only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+      responses:
+        '200': { description: Paginated users returned }
+        '403': { description: Insufficient role permissions }
+
+  /v1/admin/users/{id}/role:
+    patch:
+      tags: [Administration]
+      summary: Update a user's role
+      description: Super administrators only. A user cannot demote their own account.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role:
+                  $ref: '#/components/schemas/UserRole'
+      responses:
+        '200': { description: User role updated }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { description: Insufficient permissions or self-demotion is not allowed }
+        '404': { description: User not found }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token returned by register/login/refresh.
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: ctech_refresh
+      description: HTTP-only refresh cookie set by register/login/refresh.
+    firebaseBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: Firebase ID Token
+  schemas:
+    UserRole:
+      type: string
+      enum: [user, staff, super_admin]
+    CurrentUser:
+      type: object
+      properties:
+        id: { type: integer }
+        uid: { type: string }
+        email: { type: string, format: email }
+        fullName: { type: string }
+        role: { $ref: '#/components/schemas/UserRole' }
+    AuthResponse:
+      type: object
+      properties:
+        accessToken: { type: string }
+        user: { $ref: '#/components/schemas/CurrentUser' }
+    Seat:
+      type: object
+      properties:
+        seatId: { type: integer }
+        seatNumber: { type: string }
+        status:
+          type: string
+          enum: [available, held, booked]
+  responses:
+    BadRequest:
+      description: Invalid request or validation error
+    Unauthorized:
+      description: Authentication is required or the access token is invalid
+security:
+  - bearerAuth: []

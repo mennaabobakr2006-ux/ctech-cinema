@@ -1,0 +1,6 @@
+{
+  "name": "Ctech Cinema Booking",
+  "description": "Interactive cinema ticket booking platform with live seat selection, showtimes, food & drinks, and ticket management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
