@@ -17,7 +17,7 @@ export const createPool = () => {
 
     global._postgresPool = new Pool({
       connectionString,
-      max: 10,
+      max: 3,
       connectionTimeoutMillis: 15000,
     });
 
@@ -33,3 +33,4 @@ const pool = createPool();
 
 export const db = drizzle(pool, { schema });
 export { pool };
+
