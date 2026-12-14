@@ -1,3 +1,4 @@
+
 import crypto from "crypto";
 import { count, eq, inArray } from "drizzle-orm";
 import { db } from "./index.ts";
@@ -210,6 +211,7 @@ async function seedMoviesAndBookings(
       }))
     )
   );
+
   const insertedShowtimes = await db
     .insert(showtimes)
     .values(showtimeValues)
@@ -217,7 +219,9 @@ async function seedMoviesAndBookings(
     .returning();
 
   const allShowtimes =
-    insertedShowtimes.length > 0 ? insertedShowtimes : await db.select().from(showtimes);
+    insertedShowtimes.length > 0
+      ? insertedShowtimes
+      : await db.select().from(showtimes);
 
   if (standardUser && allShowtimes.length > 0) {
     const allSeats = await db.select().from(seats);
@@ -234,10 +238,16 @@ async function seedMoviesAndBookings(
     for (const target of sampleTargets) {
       const m = nowShowing.find((x) => x.title === target.movieTitle);
       const b = allBranches.find((x) => x.name === target.branchName);
-      const h = allHalls.find((x) => x.branchId === b?.id && x.experienceType === target.exp);
-      const st = allShowtimes.find(
-        (s) => s.movieId === m?.id && s.hallId === h?.id && s.showTime === target.time
+      const h = allHalls.find(
+        (x) => x.branchId === b?.id && x.experienceType === target.exp
       );
+      const st = allShowtimes.find(
+        (s) =>
+          s.movieId === m?.id &&
+          s.hallId === h?.id &&
+          s.showTime === target.time
+      );
+
       if (!m || !h || !st) continue;
 
       const hallSeats = allSeats.filter(
@@ -281,8 +291,18 @@ async function seedMoviesAndBookings(
 
       if (target.code === "CT-8A2F19" && popcorn && cola) {
         await db.insert(bookingSnacks).values([
-          { bookingId: bk.id, snackId: popcorn.id, quantity: 1, unitPriceEgp: popcorn.priceEgp },
-          { bookingId: bk.id, snackId: cola.id, quantity: 1, unitPriceEgp: cola.priceEgp },
+          {
+            bookingId: bk.id,
+            snackId: popcorn.id,
+            quantity: 1,
+            unitPriceEgp: popcorn.priceEgp,
+          },
+          {
+            bookingId: bk.id,
+            snackId: cola.id,
+            quantity: 1,
+            unitPriceEgp: cola.priceEgp,
+          },
         ]);
       }
     }
@@ -290,6 +310,14 @@ async function seedMoviesAndBookings(
 }
 
 export async function seedDatabase(): Promise<void> {
+  const seedAdminPassword = process.env.SEED_ADMIN_PASSWORD;
+  const seedStaffPassword = process.env.SEED_STAFF_PASSWORD;
+  const seedUserPassword = process.env.SEED_USER_PASSWORD;
+
+  if (!seedAdminPassword || !seedStaffPassword || !seedUserPassword) {
+    throw new Error("All SEED password environment variables are required.");
+  }
+
   // Check if legacy movies exist and upgrade catalog cleanly
   const legacySlugs = [
     "mr-mrs-smith",
@@ -302,6 +330,7 @@ export async function seedDatabase(): Promise<void> {
     "the-mummy",
     "dune-part-three",
   ];
+
   const [hasLegacy] = await db
     .select({ id: movies.id })
     .from(movies)
@@ -315,7 +344,9 @@ export async function seedDatabase(): Promise<void> {
       db.select().from(snacks),
       db.select().from(users).where(eq(users.email, "user@ctech.com")),
     ]);
+
     await seedMoviesAndBookings(allHalls, allBranches, userRows[0], allSnacks);
+
     await db.insert(auditLogs).values({
       actorUserId: userRows[0]?.id ?? null,
       action: "CATALOG_UPDATED",
@@ -326,9 +357,11 @@ export async function seedDatabase(): Promise<void> {
     return;
   }
 
-  const [{ value: movieCount }] = await db.select({ value: count() }).from(movies);
+  const [{ value: movieCount }] = await db
+    .select({ value: count() })
+    .from(movies);
+
   if (Number(movieCount) > 0) {
-    // Ensure coming_soon posters are populated if previously seeded without imageUrl
     await Promise.all([
       db
         .update(movies)
@@ -350,21 +383,21 @@ export async function seedDatabase(): Promise<void> {
         uid: "local-super-admin",
         fullName: "Nadia Mansour (Super Admin)",
         email: "admin@ctech.com",
-        passwordHash: hashPasswordScrypt("Admin@123"),
+        passwordHash: hashPasswordScrypt(seedAdminPassword),
         role: "super_admin",
       },
       {
         uid: "local-staff-ops",
         fullName: "Karim Adel (Staff)",
         email: "staff@ctech.com",
-        passwordHash: hashPasswordScrypt("Staff@123"),
+        passwordHash: hashPasswordScrypt(seedStaffPassword),
         role: "staff",
       },
       {
         uid: "local-standard-user",
         fullName: "Nour Hassan",
         email: "user@ctech.com",
-        passwordHash: hashPasswordScrypt("User@123"),
+        passwordHash: hashPasswordScrypt(seedUserPassword),
         role: "user",
       },
     ])
@@ -424,6 +457,7 @@ export async function seedDatabase(): Promise<void> {
       }))
     )
   );
+
   await db.insert(seats).values(seatValues).onConflictDoNothing();
 
   const insertedSnacks = await db
@@ -441,7 +475,12 @@ export async function seedDatabase(): Promise<void> {
         category: "Popcorn & Snacks",
         priceEgp: 95,
       },
-      { slug: "cola", name: "Large Cola", category: "Beverages", priceEgp: 45 },
+      {
+        slug: "cola",
+        name: "Large Cola",
+        category: "Beverages",
+        priceEgp: 45,
+      },
       {
         slug: "ice-coffee",
         name: "Iced Caramel Latte",
@@ -467,7 +506,6 @@ export async function seedDatabase(): Promise<void> {
   const allSnacks =
     insertedSnacks.length > 0 ? insertedSnacks : await db.select().from(snacks);
 
-  // 6. Seed New Movies, Showtimes, and Sample Bookings
   await seedMoviesAndBookings(allHalls, allBranches, standardUser, allSnacks);
 
   await db.insert(auditLogs).values({
@@ -475,6 +513,7 @@ export async function seedDatabase(): Promise<void> {
     action: "SEED_INITIALIZED",
     entityType: "system",
     entityId: "seed",
-    details: "Initialized 8 new 2026 theatrical releases, branches, 3 RBAC roles, and sample bookings",
+    details:
+      "Initialized 8 new 2026 theatrical releases, branches, 3 RBAC roles, and sample bookings",
   });
 }

@@ -1,3 +1,4 @@
+
 {
   "name": "react-example",
   "private": true,
@@ -13,7 +14,10 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate --config=src/db/drizzle.config.ts",
     "db:migrate": "drizzle-kit migrate --config=src/db/drizzle.config.ts",
-    "db:push": "drizzle-kit push --config=src/db/drizzle.config.ts"
+    "db:push": "drizzle-kit push --config=src/db/drizzle.config.ts",
+    "db:seed": "tsx src/db/run-seed.ts",
+    "db:update-passwords": "tsx src/db/update-demo-passwords.ts"
+
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -48,7 +52,7 @@
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
-    "tailwindcss": "^4.3.3",
+    "tailwindcss": "^4.21.0",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "@types/express": "^4.17.21"
